@@ -10,7 +10,7 @@ Source: `website_creator_os_V2_QA_QC_Report.pdf` (23 findings). Fixed here = in 
 |---|---|---|
 | C-03 | One generic error, "Email or password is incorrect." — the password is never shown | wrong password and unknown email both show it; page text has no password |
 | C-04 | No default signed-in user: protected pages need a session created by sign-in; sign-out ends it; a session expires after 12 h | after Sign out + full reload, `/clients/client-02/setup` opens the sign-in page, no client data |
-| C-02 (partly) | Only the account email + password sign in (unknown emails refused); 5 wrong tries lock the form for 60 s | `qa-random-user@example.test` + default password is refused |
+| C-02 (partly) | **2 Dec 2026:** accounts live in the database (`app_users`, `database/postgres/007_app_users.sql`): salted sha256 hashes (20,000 rounds, no extension), checked by `POST /api/db/rpc/app_login`; the role comes from the database; 5 wrong passwords lock an account for 15 min; nginx rate-limits sign-in and returns 404 for `/api/db/app_users`. No password is in the bundle except the demo button's admin login (owner's decision). Still open: the data API is not tied to the session (C-01 / H-02) | 4 seed accounts sign in; wrong password and unknown email fail; `/api/db/app_users` → 404 on nginx 1.28 |
 | L-03 | **Not applied, by the owner's decision (19 Nov 2026):** the pre-filled demo fields and "Use Demo Credentials" stay in production. `demo@pucho.ai` always signs in with the account password | demo button signs in even when the browser holds an older profile email |
 | L-04 | Signed-in visitors to `/` go to `/overview`; unknown addresses show a "Page not found" page; sign-in returns to the page that was asked for | `/` → `/overview`, `/nonexistent-route` → Page not found |
 | M-02 | A client id that does not exist shows "Client not found" (no blank, editable form); `new` still starts onboarding | `/clients/does-not-exist/workflow` → Client not found |
@@ -38,5 +38,5 @@ anyone can call `/api/db` directly.
 | M-03 | Step-order rules in the database; fix Saffron Stays' contradictory row |
 | M-06 | Security headers in nginx (CSP, HSTS, X-Frame-Options / frame-ancestors, X-Content-Type-Options) |
 | M-07 | Generic API error messages; keep the OpenAPI root off |
-| L-05 | Move pgcrypto / uuid-ossp into a schema PostgREST does not expose |
+| L-05 | **Done at nginx (2 Dec 2026):** every `/api/db/rpc/*` except `app_login` and `app_change_password` answers 404 |
 | I-01 | Pinterest sync token: server-side only if that sync is ever turned on |

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth, DEFAULT_EMAIL } from '../context/AuthContext';
+import { useAuth, DEMO_LOGIN } from '../context/AuthContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Input from '../components/ui/Input';
 
@@ -44,18 +44,18 @@ const Mascot = ({ imageSrc, delay, x, y, size = "w-16 h-16", cursorColor = "text
 };
 
 // Demo sign-in (pre-filled fields + 'Use Demo Credentials') stays on in every build, production included — the
-// owner's decision (19 Nov 2026), overriding QA L-03.
+// owner's decision (19 Nov 2026), overriding QA L-03. It signs in as the admin seed account (DEMO_LOGIN).
 const SHOW_DEMO = true;
 
 export default function Login() {
-  const { login, storedPassword } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   // back to the page that asked for sign-in (ProtectedRoute passes it), else the overview
   const nextPath = location.state?.from && location.state.from !== '/' ? location.state.from : '/overview';
   const [loading, setLoading] = useState(false);
-  const [email, setEmail] = useState(SHOW_DEMO ? DEFAULT_EMAIL : '');
-  const [password, setPassword] = useState(SHOW_DEMO ? (storedPassword || '') : '');
+  const [email, setEmail] = useState(SHOW_DEMO ? DEMO_LOGIN.email : '');
+  const [password, setPassword] = useState(SHOW_DEMO ? DEMO_LOGIN.password : '');
   const [error, setError] = useState('');
   const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
 
@@ -86,10 +86,10 @@ export default function Login() {
     e.preventDefault();
     setLoading(true);
     setError('');
-    setEmail(DEFAULT_EMAIL);
-    setPassword(storedPassword || '');
+    setEmail(DEMO_LOGIN.email);
+    setPassword(DEMO_LOGIN.password);
 
-    const result = await login(DEFAULT_EMAIL, storedPassword || '');
+    const result = await login(DEMO_LOGIN.email, DEMO_LOGIN.password);
 
     if (result.success) {
       navigate(nextPath, { replace: true });

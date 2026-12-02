@@ -92,7 +92,11 @@ docker run -d --name website-creator-os -p 80:80 --restart unless-stopped --env-
 2. `https://<domain>/api/db/template_catalog?select=id&limit=1` → a JSON array (empty `[]` is fine
    before seeding). `{"code":"PGRST…"}` means the API runs but the database or role is wrong — see
    the container log.
-3. Open `https://<domain>/` and sign in; the Clients page lists the database rows.
+3. Open `https://<domain>/` and sign in; the Clients page lists the database rows. Sign-in accounts live
+   in the `app_users` table (`database/postgres/007_app_users.sql`, also inside `schema.sql`); the app calls
+   `POST /api/db/rpc/app_login`. `https://<domain>/api/db/app_users` must answer **404** (nginx keeps the
+   table, and every other `/rpc/` function, off the public API). "Sign-in is not set up on the server yet"
+   on the login page means 007 has not been run on this database.
 4. In Pucho Studio, set the three HTTP steps of the Planning & Proposal flow to
    `https://<domain>/api/db/clients` and publish the flow.
 

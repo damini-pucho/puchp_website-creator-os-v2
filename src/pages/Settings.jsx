@@ -54,22 +54,23 @@ export default function Settings() {
   // Handlers
   const handleSaveProfile = (e) => {
     e.preventDefault();
-    if (!name.trim() || !email.trim()) {
-      toast.error('Name and Email are required.');
+    if (!name.trim()) {
+      toast.error('Name is required.');
       return;
     }
-    updateProfile({ name, agency: agencyName, email, avatar });
+    updateProfile({ name, agency: agencyName, phone, avatar });
     toast.success('Profile details updated successfully!');
   };
 
-  const handleUpdatePassword = (e) => {
+  const [savingPassword, setSavingPassword] = useState(false);
+  const handleUpdatePassword = async (e) => {
     e.preventDefault();
     if (!currentPassword) {
       toast.error('Please enter your current password.');
       return;
     }
-    if (!newPassword || newPassword.length < 4) {
-      toast.error('New password must be at least 4 characters.');
+    if (!newPassword || newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters.');
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -77,7 +78,10 @@ export default function Settings() {
       return;
     }
 
-    const res = changePassword(currentPassword, newPassword);
+    if (savingPassword) return;
+    setSavingPassword(true);
+    const res = await changePassword(currentPassword, newPassword);
+    setSavingPassword(false);
     if (res.success) {
       toast.success('Password updated successfully! Use your new password on next login.');
       setCurrentPassword('');
@@ -183,13 +187,15 @@ export default function Settings() {
                 autoComplete="organization"
               />
               <Input
-                label="Email address"
+                label="Sign-in email"
                 type="email"
                 icon={Mail}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@company.com"
                 autoComplete="email"
+                disabled
+                hint={user?.role ? `Role: ${user.role} · the sign-in email and role are kept in the database` : undefined}
               />
               <Input
                 label="Mobile number"
@@ -233,7 +239,7 @@ export default function Settings() {
                 icon={Lock}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="At least 4 characters"
+                placeholder="At least 6 characters"
                 autoComplete="new-password"
               />
               <Input
