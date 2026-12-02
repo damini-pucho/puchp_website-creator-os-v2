@@ -21,6 +21,8 @@ const SESSION_KEY = 'pucho_session';
 const LOCK_KEY = 'pucho_login_lock';
 const LOGIN_URL = '/api/db/rpc/app_login';
 const CHANGE_PASSWORD_URL = '/api/db/rpc/app_change_password';
+const LIST_USERS_URL = '/api/db/rpc/app_list_users';
+const LOGOUT_URL = '/api/db/rpc/app_logout';
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const MAX_FAILS = 5;
 const LOCK_MS = 60 * 1000;
@@ -39,10 +41,10 @@ const write = (key, value) => {
   try { if (value == null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch { /* private mode */ }
 };
 
-// A session from before database sign-in (no role) is not accepted: everyone signs in once more.
+// A session from before database sign-in (no role or no database token) is not accepted: everyone signs in once more.
 function readSession() {
   const s = read(SESSION_KEY);
-  if (!s || !s.expiresAt || !s.role || Date.now() > s.expiresAt) { write(SESSION_KEY, null); return null; }
+  if (!s || !s.expiresAt || !s.role || !s.token || Date.now() > s.expiresAt) { write(SESSION_KEY, null); return null; }
   return s;
 }
 
@@ -103,6 +105,7 @@ export function AuthProvider({ children }) {
       email: data.email,
       name: data.name || data.email,
       role: data.role,
+      token: data.token,   // the database session (app_sessions keeps only its hash)
       startedAt: Date.now(),
       expiresAt: Date.now() + SESSION_MS
     };
@@ -139,14 +142,25 @@ export function AuthProvider({ children }) {
     });
   };
 
+  // The accounts in the database (name, email, role, status, last sign-in) for Settings → Team & roles.
+  // Needs the live database session; never returns a password hash.
+  const listUsers = async () => {
+    if (!session?.token) return { success: false, message: 'Sign in again to see the team.' };
+    const { status, data } = await callRpc(LIST_USERS_URL, { token: session.token });
+    if (status !== 200 || !data) return { success: false, message: 'The team list is not available right now.' };
+    if (!data.ok) return { success: false, expired: true, message: 'Your session has ended. Sign in again to see the team.' };
+    return { success: true, users: Array.isArray(data.users) ? data.users : [] };
+  };
+
   const logout = () => {
+    if (session?.token) callRpc(LOGOUT_URL, { token: session.token });   // end it in the database too
     write(SESSION_KEY, null);
     setSession(null);
     try { sessionStorage.clear(); } catch { /* ignore */ }
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout, updateProfile, changePassword }}>
+    <AuthContext.Provider value={{ user, login, logout, updateProfile, changePassword, listUsers }}>
       {children}
     </AuthContext.Provider>
   );

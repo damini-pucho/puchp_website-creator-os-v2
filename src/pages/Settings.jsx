@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Card, Button } from '../components/ui/Cards';
 import Input from '../components/ui/Input';
-import { Page, SectionLabel, CardHeader, Field, Select, Toggle, Avatar, cx } from '../components/ui/primitives';
+import { Page, SectionLabel, CardHeader, Field, Select, Toggle, Avatar, Badge, Tag, Callout, Skeleton, cx } from '../components/ui/primitives';
 import { useAuth } from '../context/AuthContext';
 import mascot1 from '../assets/mascot_1.png';
 import mascot3 from '../assets/mascot_3.png';
@@ -9,6 +9,8 @@ import mascot4 from '../assets/mascot_4.png';
 import mascot5 from '../assets/mascot_5.png';
 import {
   User,
+  Users,
+  RefreshCw,
   KeyRound,
   Save,
   Check,
@@ -19,6 +21,110 @@ import {
   Link2,
 } from 'lucide-react';
 import { toast } from 'sonner';
+
+const STATUS_TONE = { Active: 'ok', Locked: 'bad', Inactive: 'neutral' };
+
+const lastSignIn = (iso) => {
+  if (!iso) return 'Never';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+};
+
+// The sign-in accounts exactly as they are in the database: name, email, role, status, last sign-in.
+// Accounts and passwords are managed in the database (database/postgres/007_app_users.sql), not here.
+function TeamRoles({ currentEmail }) {
+  const { listUsers } = useAuth();
+  const [state, setState] = useState({ loading: true, users: [], error: '' });
+
+  const load = React.useCallback(async () => {
+    setState((s) => ({ ...s, loading: true, error: '' }));
+    const res = await listUsers();
+    setState(res.success ? { loading: false, users: res.users, error: '' } : { loading: false, users: [], error: res.message });
+  }, [listUsers]);
+
+  React.useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <section className="space-y-3">
+      <SectionLabel count={state.loading ? undefined : state.users.length}
+        right={<Button variant="ghost" size="sm" icon={RefreshCw} onClick={load} disabled={state.loading}>Refresh</Button>}>
+        Team &amp; roles
+      </SectionLabel>
+      <Card padded={false} className="overflow-hidden">
+        <div className="px-4 sm:px-5 pt-4 sm:pt-5 pb-3">
+          <CardHeader icon={Users} title="Accounts" description="Everyone who can sign in to this workspace, with the role stored in the database." />
+        </div>
+
+        {state.loading && (
+          <div className="px-5 pb-5 space-y-2" aria-busy="true">
+            {[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-12" />)}
+          </div>
+        )}
+
+        {!state.loading && state.error && (
+          <div className="px-4 sm:px-5 pb-5"><Callout tone="warn" title="Team list not loaded">{state.error}</Callout></div>
+        )}
+
+        {!state.loading && !state.error && (
+          <>
+            {/* desktop: table */}
+            <table className="hidden sm:table w-full text-[13px]">
+              <thead className="bg-surface-2">
+                <tr>
+                  {['Name', 'Email', 'Role', 'Status', 'Last sign-in'].map((h) => (
+                    <th key={h} scope="col" className="label-mono text-left font-normal px-5 py-2.5">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {state.users.map((u) => (
+                  <tr key={u.email} className="border-t border-line-soft">
+                    <td className="px-5 py-3">
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Avatar name={u.name} size={28} />
+                        <span className="font-medium text-ink truncate">{u.name}</span>
+                        {u.email === currentEmail && <Tag>You</Tag>}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3 text-ink-2">{u.email}</td>
+                    <td className="px-5 py-3"><Tag>{u.role}</Tag></td>
+                    <td className="px-5 py-3"><Badge tone={STATUS_TONE[u.status] || 'neutral'}>{u.status}</Badge></td>
+                    <td className="px-5 py-3 text-ink-3 tabular-nums">{lastSignIn(u.last_login_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {/* phones: cards */}
+            <ul className="sm:hidden divide-y divide-line-soft border-t border-line-soft">
+              {state.users.map((u) => (
+                <li key={u.email} className="px-4 py-3 flex items-start gap-3">
+                  <Avatar name={u.name} size={32} />
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="flex items-center gap-2 text-sm font-medium text-ink">
+                      <span className="truncate">{u.name}</span>
+                      {u.email === currentEmail && <Tag>You</Tag>}
+                    </p>
+                    <p className="text-xs text-ink-3 truncate">{u.email}</p>
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <Tag>{u.role}</Tag>
+                      <Badge tone={STATUS_TONE[u.status] || 'neutral'}>{u.status}</Badge>
+                    </div>
+                    <p className="text-xs text-ink-3">Last sign-in: {lastSignIn(u.last_login_at)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <p className="px-4 sm:px-5 py-3 border-t border-line-soft text-xs text-ink-3">
+              Accounts and roles are managed in the database (app_users). Each person changes their own password under Security.
+            </p>
+          </>
+        )}
+      </Card>
+    </section>
+  );
+}
 
 export default function Settings() {
   const { user, updateProfile, changePassword } = useAuth();
@@ -110,7 +216,10 @@ export default function Settings() {
       <div className="flex items-center gap-4 min-w-0">
         <Avatar name={name || user?.name} src={avatar} size={56} />
         <div className="min-w-0">
-          <p className="text-[17px] leading-6 font-semibold text-ink truncate">{user?.name || name || 'Your profile'}</p>
+          <p className="flex items-center gap-2 text-[17px] leading-6 font-semibold text-ink min-w-0">
+            <span className="truncate">{user?.name || name || 'Your profile'}</span>
+            {user?.role && <Tag className="font-normal">{user.role}</Tag>}
+          </p>
           <p className="text-[13px] text-ink-3 truncate">
             {[user?.agency, user?.email].filter(Boolean).join(' · ') || 'Channel partner account'}
           </p>
@@ -262,7 +371,10 @@ export default function Settings() {
         </Card>
       </section>
 
-      {/* 3. Preferences */}
+      {/* 3. Team & roles — the accounts in the database (app_users), read through app_list_users */}
+      <TeamRoles currentEmail={user?.email} />
+
+      {/* 4. Preferences */}
       <section className="space-y-3">
         <SectionLabel>Preferences</SectionLabel>
         <Card className="space-y-5">

@@ -94,8 +94,10 @@ docker run -d --name website-creator-os -p 80:80 --restart unless-stopped --env-
    the container log.
 3. Open `https://<domain>/` and sign in; the Clients page lists the database rows. Sign-in accounts live
    in the `app_users` table (`database/postgres/007_app_users.sql`, also inside `schema.sql`); the app calls
-   `POST /api/db/rpc/app_login`. `https://<domain>/api/db/app_users` must answer **404** (nginx keeps the
-   table, and every other `/rpc/` function, off the public API). "Sign-in is not set up on the server yet"
+   `POST /api/db/rpc/app_login`, which also returns a session token; Settings → Team & roles lists the
+   accounts through `app_list_users` (token needed, no hashes). `https://<domain>/api/db/app_users` and
+   `/api/db/app_sessions` must answer **404** (nginx keeps the tables, and every other `/rpc/` function, off
+   the public API). Run 007 first, then deploy: the new container loads the new functions at start-up. "Sign-in is not set up on the server yet"
    on the login page means 007 has not been run on this database.
 4. In Pucho Studio, set the three HTTP steps of the Planning & Proposal flow to
    `https://<domain>/api/db/clients` and publish the flow.

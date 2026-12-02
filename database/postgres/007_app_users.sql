@@ -4,11 +4,13 @@
 -- Adds app_users (one row per person who signs in), password hashing in plain SQL, and two functions
 -- the app calls through the data API:
 --   POST /api/db/rpc/app_login            {"email": "...", "password": "..."}
---        → {"ok": true, "name": "...", "email": "...", "role": "..."}  or  {"ok": false[, "locked": true]}
+--        → {"ok": true, "name", "email", "role", "token", "expires_in"}  or  {"ok": false[, "locked": true]}
 --   POST /api/db/rpc/app_change_password  {"email": "...", "current_password": "...", "new_password": "..."}
 --        → {"ok": true}  or  {"ok": false, "reason": "..."}
--- The password hash never leaves the database. nginx keeps /api/db/app_users and every other /rpc/
--- function off the public API (deploy/nginx.conf).
+--   POST /api/db/rpc/app_list_users       {"token": "..."}  → {"ok": true, "users": [{name, email, role, status, last_login_at}]}
+--   POST /api/db/rpc/app_logout           {"token": "..."}  → {"ok": true}
+-- The password hash never leaves the database; app_sessions keeps only a hash of each session token.
+-- nginx keeps /api/db/app_users, /api/db/app_sessions and every other /rpc/ function off the public API.
 --
 -- Managed-database safe (CP Portal "Pucho DB (managed)", RDS PostgreSQL 13+):
 --   * no CREATE EXTENSION — hashing uses the built-in sha256(): a random 128-bit salt per user and
@@ -60,6 +62,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS app_users_email_key ON app_users (email);
 DROP TRIGGER IF EXISTS trg_app_users_updated_at ON app_users;
 CREATE TRIGGER trg_app_users_updated_at BEFORE UPDATE ON app_users
   FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+-- One row per signed-in browser: app_login hands out a random token (only its sha256 is stored here);
+-- app_list_users and app_logout take that token. Expires after 12 hours, like the app's own session.
+CREATE TABLE IF NOT EXISTS app_sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     TEXT        NOT NULL REFERENCES app_users (id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ DEFAULT NOW(),
+  expires_at  TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS app_sessions_user_idx ON app_sessions (user_id);
 
 -- ----------------------------------------------------------------------------
 -- 2. Password hashing (built-in sha256 only)
@@ -120,6 +133,7 @@ LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $fn$
 DECLARE
   u app_users%ROWTYPE;
   wanted TEXT := lower(btrim(coalesce(app_login.email, '')));
+  tok TEXT;
 BEGIN
   SELECT * INTO u FROM app_users AS a WHERE a.email = wanted AND a.is_active FOR UPDATE;
 
@@ -144,7 +158,61 @@ BEGIN
   UPDATE app_users AS a
      SET failed_attempts = 0, locked_until = NULL, last_login_at = NOW()
    WHERE a.id = u.id;
-  RETURN json_build_object('ok', true, 'name', u.name, 'email', u.email, 'role', u.role);
+
+  -- a fresh 256-bit session token; the database keeps only its hash
+  tok := replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', '');
+  DELETE FROM app_sessions AS s WHERE s.expires_at < NOW();
+  INSERT INTO app_sessions (token_hash, user_id, expires_at)
+  VALUES (encode(sha256(convert_to(tok, 'UTF8')), 'hex'), u.id, NOW() + INTERVAL '12 hours');
+
+  RETURN json_build_object('ok', true, 'name', u.name, 'email', u.email, 'role', u.role,
+                           'token', tok, 'expires_in', 43200);
+END;
+$fn$;
+
+-- The account behind a live session token (no row when the token is unknown, expired or the account is off)
+CREATE OR REPLACE FUNCTION app_session_user(p_token TEXT)
+RETURNS SETOF app_users
+LANGUAGE sql STABLE AS $fn$
+  SELECT a.*
+    FROM app_sessions AS s
+    JOIN app_users AS a ON a.id = s.user_id
+   WHERE s.token_hash = encode(sha256(convert_to(coalesce(p_token, ''), 'UTF8')), 'hex')
+     AND s.expires_at > NOW()
+     AND a.is_active;
+$fn$;
+
+-- The team list for the app (Settings → Team & roles): name, email, role, status, last sign-in.
+-- Needs a live session token; never returns a password hash.
+CREATE OR REPLACE FUNCTION app_list_users(token TEXT)
+RETURNS JSON
+LANGUAGE plpgsql STABLE SECURITY DEFINER AS $fn$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM app_session_user(app_list_users.token)) THEN
+    RETURN json_build_object('ok', false);
+  END IF;
+  RETURN json_build_object('ok', true, 'users', coalesce((
+    SELECT json_agg(json_build_object(
+             'name', a.name,
+             'email', a.email,
+             'role', a.role,
+             'status', CASE WHEN NOT a.is_active THEN 'Inactive'
+                            WHEN a.locked_until IS NOT NULL AND a.locked_until > NOW() THEN 'Locked'
+                            ELSE 'Active' END,
+             'last_login_at', a.last_login_at)
+           ORDER BY array_position(ARRAY['Admin', 'Owner', 'Editor', 'Viewer'], a.role), a.email)
+      FROM app_users AS a), '[]'::json));
+END;
+$fn$;
+
+-- Sign-out ends the session in the database too
+CREATE OR REPLACE FUNCTION app_logout(token TEXT)
+RETURNS JSON
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER AS $fn$
+BEGIN
+  DELETE FROM app_sessions AS s
+   WHERE s.token_hash = encode(sha256(convert_to(coalesce(app_logout.token, ''), 'UTF8')), 'hex');
+  RETURN json_build_object('ok', true);
 END;
 $fn$;
 
@@ -193,6 +261,8 @@ DECLARE
 BEGIN
   EXECUTE format('ALTER FUNCTION app_login(TEXT, TEXT) SET search_path = %I, pg_temp', sch);
   EXECUTE format('ALTER FUNCTION app_change_password(TEXT, TEXT, TEXT) SET search_path = %I, pg_temp', sch);
+  EXECUTE format('ALTER FUNCTION app_list_users(TEXT) SET search_path = %I, pg_temp', sch);
+  EXECUTE format('ALTER FUNCTION app_logout(TEXT) SET search_path = %I, pg_temp', sch);
 END
 $$;
 
@@ -212,6 +282,8 @@ ON CONFLICT (email) DO NOTHING;
 --    (On a managed database the API runs as DB_USER, the owner — nginx blocks the rest there.)
 -- ----------------------------------------------------------------------------
 REVOKE ALL ON app_users FROM PUBLIC;
+REVOKE ALL ON app_sessions FROM PUBLIC;
+REVOKE ALL ON FUNCTION app_session_user(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_password_hash(TEXT, TEXT, INTEGER) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_password_make(TEXT) FROM PUBLIC;
 REVOKE ALL ON FUNCTION app_password_check(TEXT, TEXT) FROM PUBLIC;
@@ -226,8 +298,11 @@ BEGIN
   END IF;
   FOREACH stmt IN ARRAY ARRAY[
     'REVOKE ALL ON app_users FROM wco_web',   -- 003 sets default privileges that would grant it
+    'REVOKE ALL ON app_sessions FROM wco_web',
     'GRANT EXECUTE ON FUNCTION app_login(TEXT, TEXT) TO wco_web',
-    'GRANT EXECUTE ON FUNCTION app_change_password(TEXT, TEXT, TEXT) TO wco_web'
+    'GRANT EXECUTE ON FUNCTION app_change_password(TEXT, TEXT, TEXT) TO wco_web',
+    'GRANT EXECUTE ON FUNCTION app_list_users(TEXT) TO wco_web',
+    'GRANT EXECUTE ON FUNCTION app_logout(TEXT) TO wco_web'
   ] LOOP
     BEGIN
       EXECUTE stmt;
