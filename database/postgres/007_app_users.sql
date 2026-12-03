@@ -267,7 +267,7 @@ END
 $$;
 
 -- ----------------------------------------------------------------------------
--- 4. Seed accounts — hashes only (TEST-LEVEL passwords: admin123 / owner123 / editor123 / viewer123).
+-- 4. Seed accounts — hashes only (TEST-LEVEL passwords, shared separately; change them before real use).
 --    Existing rows are left alone, so a changed password survives a re-run.
 -- ----------------------------------------------------------------------------
 INSERT INTO app_users (email, name, role, password_hash) VALUES

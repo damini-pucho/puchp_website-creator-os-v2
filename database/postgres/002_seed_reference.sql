@@ -12,11 +12,11 @@ BEGIN;
 INSERT INTO app_settings (id, app_url, partner_name, partner_email, planning_webhook_url, build_webhook_url)
 VALUES (
   'default',
-  'https://website-creator-os.myapps.pucho.ai/',
+  'https://website-creator-os-2.myapps.pucho.ai/',
   'Arjun Khanna',
   'partner@pucho.ai',
-  'https://studio.pucho.ai/api/v1/webhooks/o185Ecx1ixFYx4WULp16A',
-  'https://studio.pucho.ai/api/v1/webhooks/i4NwllV8JM5R9CSGk64Gb'
+  '',
+  ''
 )
 ON CONFLICT (id) DO NOTHING;
 
